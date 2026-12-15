@@ -1,0 +1,116 @@
+; Pure Kotoba S-form Companion Ontology for cloud-itonami/app-itonami-cloud-itonami-iso3166-usa-sba
+; Conforms to kotoba/oac/v1 S-form (zero EDN reader tags, Data != Authority).
+; Primary executable OSDK SSOT: osdk/ontology.mts + osdk/runtime.mts
+
+(ontology cloud.itonami.sbacertificationcompliance.ontology
+  (:version 1)
+  (:schema-version "kotoba/oac/v1")
+  (:status :active-companion)
+  (:as-of "2026-12-15")
+  (:authority "cloud-itonami/app-itonami-cloud-itonami-iso3166-usa-sba")
+  (:iri-base "https://itonami.cloud/ns/sba-certification-compliance#")
+
+  (class :sba-certification-compliance/SocioEconomicProgramme
+    (:extends [:kotoba/Resource])
+    (:implements [:sba-certification-compliance/DomainGovernedArtifact])
+    (:primary-key :sba-certification-compliance/entityId)
+    (:required [:sba-certification-compliance/entityId :sba-certification-compliance/programmeCode :sba-certification-compliance/programmeName :sba-certification-compliance/cfrPart :sba-certification-compliance/isActive :sba-certification-compliance/lastReviewedAt])
+    (:invariant "Every CertificationApplication must reference exactly one active SocioEconomicProgramme whose cfrPart is non-empty.")
+    (:meaning "governing-programme"))
+
+  (class :sba-certification-compliance/SizeStandardRule
+    (:extends [:kotoba/Resource])
+    (:implements [:sba-certification-compliance/DomainGovernedArtifact])
+    (:primary-key :sba-certification-compliance/entityId)
+    (:required [:sba-certification-compliance/entityId :sba-certification-compliance/ruleCode :sba-certification-compliance/naicsCode :sba-certification-compliance/employeeThreshold :sba-certification-compliance/revenueThreshold :sba-certification-compliance/effectiveDate])
+    (:invariant "A SocioEconomicProgramme cannot have applications marked isEligible=true unless at least one SizeStandardRule with a matching naicsCode is l")
+    (:meaning "eligibility-gate"))
+
+  (class :sba-certification-compliance/CertificationApplication
+    (:extends [:kotoba/Resource])
+    (:implements [:sba-certification-compliance/DomainGovernedArtifact])
+    (:primary-key :sba-certification-compliance/entityId)
+    (:required [:sba-certification-compliance/entityId :sba-certification-compliance/applicantName :sba-certification-compliance/applicationDate :sba-certification-compliance/status :sba-certification-compliance/certificationLevel :sba-certification-compliance/isEligible])
+    (:invariant "isVerified must be true and verifiedAt must be non-null before a citation can be used as the basis for a programme definition.")
+    (:meaning "source-of-truth"))
+
+  (class :sba-certification-compliance/RegulatoryCitation
+    (:extends [:kotoba/Resource])
+    (:implements [:sba-certification-compliance/DomainGovernedArtifact])
+    (:primary-key :sba-certification-compliance/entityId)
+    (:required [:sba-certification-compliance/entityId :sba-certification-compliance/cfrPath :sba-certification-compliance/labelDescription :sba-certification-compliance/verifiedAt :sba-certification-compliance/isVerified])
+    (:invariant "isImmutable must be true once written; no update action may modify an entry after initial creation.")
+    (:meaning "immutable-ledger"))
+
+  (class :sba-certification-compliance/ProcurementOpportunity
+    (:extends [:kotoba/Resource])
+    (:implements [:sba-certification-compliance/DomainGovernedArtifact])
+    (:primary-key :sba-certification-compliance/entityId)
+    (:required [:sba-certification-compliance/entityId :sba-certification-compliance/opportunityId :sba-certification-compliance/setAsideCategory :sba-certification-compliance/estimatedValue :sba-certification-compliance/postingDate :sba-certification-compliance/isClosed])
+    (:invariant "setAsideCategory must match the programmeCode of exactly one linked SocioEconomicProgramme.")
+    (:meaning "market-access-point"))
+
+  (class :sba-certification-compliance/ComplianceAuditEntry
+    (:extends [:kotoba/Resource])
+    (:implements [:sba-certification-compliance/DomainGovernedArtifact])
+    (:primary-key :sba-certification-compliance/entityId)
+    (:required [:sba-certification-compliance/entityId :sba-certification-compliance/auditTimestamp :sba-certification-compliance/actorId :sba-certification-compliance/outcome :sba-certification-compliance/notes :sba-certification-compliance/isImmutable])
+    (:invariant "Data != Authority; requires VALIDATE_ONLY before execution.")
+    (:meaning "An immutable audit-ledger entry recording a compliance check or certification decision."))
+
+  (relation :sba-certification-compliance/programmeGovernsApplication
+    (:from :sba-certification-compliance/SocioEconomicProgramme)
+    (:to :sba-certification-compliance/CertificationApplication)
+    (:foreign-key :sba-certification-compliance/entityId))
+
+  (relation :sba-certification-compliance/sizeStandardGatesProgramme
+    (:from :sba-certification-compliance/SizeStandardRule)
+    (:to :sba-certification-compliance/SocioEconomicProgramme)
+    (:foreign-key :sba-certification-compliance/entityId))
+
+  (relation :sba-certification-compliance/citationSupportsProgramme
+    (:from :sba-certification-compliance/RegulatoryCitation)
+    (:to :sba-certification-compliance/SocioEconomicProgramme)
+    (:foreign-key :sba-certification-compliance/entityId))
+
+  (relation :sba-certification-compliance/opportunityTargetsProgramme
+    (:from :sba-certification-compliance/ProcurementOpportunity)
+    (:to :sba-certification-compliance/SocioEconomicProgramme)
+    (:foreign-key :sba-certification-compliance/entityId))
+
+  (relation :sba-certification-compliance/auditRecordsApplication
+    (:from :sba-certification-compliance/ComplianceAuditEntry)
+    (:to :sba-certification-compliance/CertificationApplication)
+    (:foreign-key :sba-certification-compliance/entityId))
+
+  (action :sba-certification-compliance/verify-citation-against-ecfr
+    (:target :sba-certification-compliance/RegulatoryCitation)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Re-fetches the official eCFR versioner API and confirms the byte-exact label_description for a citation record."))
+
+  (action :sba-certification-compliance/assess-size-standard-eligibility
+    (:target :sba-certification-compliance/CertificationApplication)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Evaluates an application against the applicable size-standard rules under 13 CFR part 121 and updates the isEligible flag."))
+
+  (action :sba-certification-compliance/submit-certification-application
+    (:target :sba-certification-compliance/CertificationApplication)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Creates a new certification application record and sets its initial status to pending."))
+
+  (action :sba-certification-compliance/close-procurement-opportunity
+    (:target :sba-certification-compliance/ProcurementOpportunity)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Marks a procurement opportunity as closed and records the closure timestamp."))
+
+  (action :sba-certification-compliance/append-audit-ledger-entry
+    (:target :sba-certification-compliance/ComplianceAuditEntry)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Appends a new immutable audit entry linked to a certification application, enforcing append-only semantics."))
+
+)
